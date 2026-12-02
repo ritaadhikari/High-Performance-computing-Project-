@@ -1,0 +1,37 @@
+# Local generated files
+.DS_Store
+__MACOSX/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.o
+*.dSYM/
+**/build/
+*.aux
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+/overleaf/*.log
+/overleaf/main.pdf
+
+# These files are already preserved inside evidence/recorded_evidence.zip.
+# Keep that ZIP tracked. Restoring it locally should not duplicate the raw runs.
+/revision/results/linux_controlled/
+/revision/results/linux_weak/
+/revision/results/smoke/
+/experiment_mac/results/
+/mpi/results/
+/audit/*.json
+/audit/*.csv
+
+# New local runs must be reviewed separately before adding them to a submission.
+/revision/results/my_*/
+/revision/results/mac_*/
+/revision/results/cluster_*/
+/mac_controlled_part2/
+/demo_runs/
+/Mac_Controlled_Results_Return.zip

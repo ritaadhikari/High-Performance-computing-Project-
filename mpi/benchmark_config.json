@@ -1,0 +1,246 @@
+{
+  "sessions": [
+    1,
+    2,
+    3
+  ],
+  "seeds": [
+    42,
+    123
+  ],
+  "reps": 5,
+  "min_ms": 20,
+  "configs": [
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "row",
+      "processes": 1,
+      "threads": 1,
+      "build": "scalar"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "dim_tile",
+      "processes": 1,
+      "threads": 1,
+      "build": "scalar"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "dim_tile",
+      "processes": 1,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "simd_tile",
+      "processes": 1,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 1,
+      "threads": 2,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "omp_query_simd",
+      "processes": 1,
+      "threads": 2,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 2,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 4,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 2,
+      "threads": 2,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "row",
+      "processes": 1,
+      "threads": 1,
+      "build": "scalar"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "dim_tile",
+      "processes": 1,
+      "threads": 1,
+      "build": "scalar"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "dim_tile",
+      "processes": 1,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "simd_tile",
+      "processes": 1,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 1,
+      "threads": 2,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "omp_query_simd",
+      "processes": 1,
+      "threads": 2,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 2,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 4,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "strong",
+      "n": 65536,
+      "d": 128,
+      "q": 8,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 2,
+      "threads": 2,
+      "build": "simd"
+    },
+    {
+      "sweep": "weak",
+      "n": 32768,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 1,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "weak",
+      "n": 65536,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 2,
+      "threads": 1,
+      "build": "simd"
+    },
+    {
+      "sweep": "weak",
+      "n": 131072,
+      "d": 128,
+      "q": 1,
+      "b": 64,
+      "method": "omp_database_simd",
+      "processes": 4,
+      "threads": 1,
+      "build": "simd"
+    }
+  ]
+}

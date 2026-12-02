@@ -1,0 +1,321 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb,graphicx,booktabs,array,url}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\tabfile}[1]{\input{revised_tables/#1.tex}}
+\input{revised_tables/numbers.tex}
+\title{Adaptive Cross-Layer Optimization of Vector Similarity Search for AI Retrieval Workloads}
+\author{\IEEEauthorblockN{Rita Adhikari}\IEEEauthorblockA{School of Computer and Cyber Sciences\\Augusta University, Augusta, GA, USA\\riadhikari@augusta.edu}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Exact vector search must read and score every candidate. A faster scan can still lose overall if layout construction, worker coordination, or result merging costs more than it saves. This paper implements a workload-based execution selector that predicts these costs before choosing a layout, SIMD mode, division of work, and thread/process count. A nonnegative phase model includes preparation and the expected number of batch reuses. It is fitted on sixteen synthetic workload settings and evaluated on six unseen synthetic settings and four settings from a public SIFT subset. A controlled four-way experiment separates layout and explicit SIMD effects. In the new single-host Linux experiment, the selector's median regret relative to the best measured candidate is \RegretEight\ for eight expected reuses; its median speedup over a static configuration selected using training data is \StaticEight\, including decision time. The decision takes a median \DecisionUs\ microseconds. Faiss exact search is included as an external baseline, with the comparison reported separately from selection among the prototype's methods. All \KernelRows\ measured prototype configurations passed exact top-ten ID and score checks. The study shows where an additive cost model helps and where it misses the fastest method. It does not establish network scaling or a performance advantage over existing vector-search systems in general.
+\end{abstract}
+\begin{IEEEkeywords}
+exact vector search, execution selection, cost model, data layout, OpenMP, SIMD, MPI
+\end{IEEEkeywords}
+
+\section{Introduction}
+A retrieval system stores objects as vectors and searches for vectors close to a query. Images, words, documents, and user preferences can all be represented this way. Search is one part of a larger application: finding useful results also depends on how those representations are made. This paper studies the search operation itself. It does not train an embedding model or measure the quality of answers produced by a retrieval application.
+
+Exact search is a useful reference because it evaluates every candidate. For a database with $N$ vectors, dimension $d$, and a batch of $Q$ queries, coordinate scoring grows as $NdQ$. Returning only ten candidates does not remove this scan. A method can divide queries between threads, divide database rows between workers, change the layout of the coordinates, or evaluate several independent scores with one vector instruction. These choices affect both preparation and repeated search.
+
+There is no reason to expect one choice to be best for every workload. Query parallelism exposes little work when $Q=1$. Database parallelism adds private selection and merge work. A tiled layout costs time and memory to build. MPI introduces distribution, collective calls, and a central merge. A configuration with a short warm search may be a poor choice for a database used only once. These trade-offs motivate a selector that considers the whole measured path.
+
+\subsection{Question and proposed method}
+The research question is: can a small, calibrated model choose a useful execution configuration from workload size and reuse, while preserving exact results? The selector considers fourteen configurations within a four-worker budget. Its inputs are $N$, $d$, $Q$, the metric, the expected batch reuse count $R$, and whether preparation has already been paid. It predicts preparation and search phases, then chooses the smallest predicted total. It does not time every candidate at each decision.
+
+The evaluation uses a strict workload split. Calibration settings are fixed before model fitting. Six other synthetic settings and all SIFT settings are held out. The best static competitor is also selected using only calibration settings. The best method found after measuring a test setting is an oracle reference, not a deployable predictor. This distinction prevents test data from becoming hidden training data.
+
+\subsection{Contributions and evidence}
+The paper provides four linked design and evaluation results:
+\begin{enumerate}
+\item A working execution selector combines layout, scalar or four-lane SIMD, query or database division, and OpenMP/MPI resources. Its held-out accuracy, regret, decision overhead, and comparison with a training-selected static policy are measured.
+\item An additive cost model includes layout construction, allocation, initial distribution, scanning, top-ten selection, thread coordination, collective calls, and merging. Nonnegative coefficients are calibrated from phase times and checked against unseen workloads.
+\item A four-way ablation uses row/scalar, row/SIMD, tile/scalar, and tile/SIMD with the same compiler flags, inputs, and thread count. It separates the two effects that were combined in the earlier experiment.
+\item A repeatable evaluation includes a public image-descriptor subset, exact Faiss baselines, randomized interleaving of MPI process counts, phase accounting, and correctness checks. It reports limits rather than treating local MPI processes as physical nodes.
+\end{enumerate}
+The contribution is the particular measured selection strategy and its limits. The paper does not claim that tiling, parallel scans, MPI, or cost-based selection are new ideas. Checkpoint/restart remains a secondary implementation feature, not a main research contribution.
+
+\section{Related Work and Scope}
+Faiss provides exact and approximate vector similarity search, including inner-product and squared-distance search~\cite{faiss,faissrepo}. It is a relevant competitive baseline because it is a developed search library rather than an intentionally slow scalar loop. This evaluation uses its exact flat indexes and the same input arrays. Approximate graph and compressed indexes are not included because they change the work or accuracy trade-off. A full comparison against them would need recall, index construction, and memory measurements.
+
+PDX stores dimensions vertically within blocks and studies scan execution and dimension pruning. PDX-BOND also adapts dimension processing for exact and approximate search~\cite{pdx}. The tiled layout here belongs to that established design family. This paper's selector chooses execution resources, layout, and preparation amortization; it does not select dimensions or prune candidates. There is no measured PDX competitor in this package, so neither novelty over all PDX mechanisms nor superior performance over PDX is claimed.
+
+OpenMP supplies shared-memory execution and SIMD constructs~\cite{openmp}. The earlier M4 implementation uses OpenMP SIMD across independent candidates. The revised ablation uses explicit four-float compiler vectors while disabling automatic loop and basic-block vectorization in every variant. This gives all four variants the same optimization flags and keeps each candidate's addition order unchanged. Both versions use OpenMP for threads; they are separate implementations with separate evidence.
+
+MPI distributes the database and combines local candidate lists. The Python wrapper uses mpi4py~\cite{mpi4py}, with the numerical work in C++. The communication pattern is conventional: distribute database rows, broadcast queries, gather local top-ten lists, and merge at the root. The research question concerns when this path is useful, not a new collective algorithm.
+
+The public SIFT benchmark provides real image-feature vectors with 128 coordinates and Euclidean-distance queries~\cite{sift}. It strengthens the evidence beyond generated unit vectors. SIFT descriptors are not modern text embeddings. Results on a SIFT prefix do not establish performance on full-scale document retrieval or on a complete retrieval-augmented generation system.
+
+\section{Search Definition and Layouts}
+\subsection{Metrics and exact result rule}
+For synthetic inner-product workloads, the score of candidate $i$ for query $j$ is
+\begin{equation}
+s_{ij}=\sum_{h=0}^{d-1}x_{ih}q_{jh}.
+\end{equation}
+Synthetic vectors are generated deterministically and normalized. Calibration also includes squared-distance workloads. For those and for SIFT, the score is
+\begin{equation}
+s_{ij}=-\sum_{h=0}^{d-1}(x_{ih}-q_{jh})^2.
+\end{equation}
+Using a negative distance lets both metrics share one selection rule: higher score first, then smaller global vector ID for ties. The search returns ten results, or all available candidates in the small correctness fixtures.
+
+Exactness means agreement with the scalar implementation on the stored single-precision values. It is not a claim of exact real arithmetic. Each score accumulates coordinates in increasing dimension order. Floating-point contraction is disabled. SIMD processes four different candidates, so it does not require a horizontal sum that would change the coordinate addition order.
+
+The database is split into contiguous row ranges for MPI. Global IDs retain their original positions. Each rank returns its best ten candidates. The global best ten must appear in the union of these lists: a candidate below tenth place on one rank already has at least ten better candidates on that rank. The same total ordering is used for local and root selection, including ties. This argument also applies to private thread lists.
+
+\subsection{Memory order example}
+Consider four vectors $a,b,c,e$, each with three coordinates. Table~\ref{tab:layout} writes consecutive values from left to right. A semicolon only marks a group boundary. The row layout keeps one whole vector together. The global dimension-major layout keeps a coordinate from every vector together. The tiled layout groups a small number of vectors and stores their coordinates vertically within each group.
+\begin{table}[t]
+\caption{Small memory-order example with tile size $B=2$.}
+\label{tab:layout}\centering\small
+\begin{tabular}{lp{0.65\columnwidth}}\toprule
+Layout & Consecutive memory entries \\\midrule
+Row & $a_0,a_1,a_2;\ b_0,b_1,b_2;\ c_0,c_1,c_2;\ e_0,e_1,e_2$\\
+\code{dim\_strided} & $a_0,b_0,c_0,e_0;\ a_1,b_1,c_1,e_1;\ a_2,b_2,c_2,e_2$\\
+\code{dim\_tile} & $a_0,b_0;\ a_1,b_1;\ a_2,b_2;\ c_0,e_0;\ c_1,e_1;\ c_2,e_2$\\\bottomrule
+\end{tabular}
+\end{table}
+The table explains the original layout names. The new selector compares row and tile layouts; it does not include global \code{dim\_strided} as a candidate. The main new experiment fixes $B=64$. Earlier block-size sweeps remain in the archived M4 record and are not used to fit the new model.
+
+In row/scalar, a loop finishes one candidate's score before moving to the next candidate. Row/SIMD gathers the current coordinate of four candidates from the row array. Tile/scalar updates candidates one at a time within a dimension-major block. Tile/SIMD loads four adjacent coordinates within that block. The vector width is fixed at four floats. This is a controlled prototype design, not a claim that four lanes are optimal for every CPU.
+
+\subsection{Construction and memory cost}
+The input row array remains available for validation and for row methods. A tile method allocates and fills a second array with $B d\lceil N/B\rceil$ floats per local partition. The final block is padded, and only real candidates are scored. Construction time records this allocation and copy. Kernel allocation also includes query storage, candidate-score storage, and selection buffers.
+
+The revised instrumented kernel writes one score per local candidate and query before selection, or $QN/P$ scores per rank under even partitioning. Its score buffer therefore requires $4QN/P$ bytes under even partitioning. The largest test cases are bounded so this remains feasible. This design makes scan and selection timing separable, but it uses more memory than a fully fused scan that keeps only a tile of scores. It is a real trade-off and a reason not to generalize the measured gap to every implementation of the same layout.
+
+\section{Execution and Phase Measurement}
+\subsection{Query and database division}
+Query division assigns whole queries to OpenMP threads. Each thread scans all local database blocks for its assigned queries. If there are fewer queries than threads, some threads have no useful scan work. A simple useful-worker estimate is $T_{\rm eff}=\min(T,Q)$.
+
+Database division gives each thread a range of blocks for every query. It can use several threads even when $Q=1$. Selection uses private top-ten lists over disjoint candidate ranges, then a local merge. The useful-worker estimate is $T_{\rm eff}=T$ in the measured nonempty workloads. Short and empty ranges are handled in correctness tests; the model is not calibrated for tiny partitions.
+
+The revised kernel measures scan and selection work inside two parallel regions. Each thread records its active duration before the closing synchronization. The largest active duration is the work component. Region elapsed time minus that duration is a coordination residual. This residual includes entry, exit, waiting, and timing overhead; it is not a direct measurement of scheduler cycles. Local merging is measured separately.
+
+\subsection{MPI path and central root}
+Each rank owns a contiguous database partition. Initial distribution uses a variable-size scatter. Query batches are broadcast. Local kernels produce scores and IDs, which are gathered at rank zero. The root sorts the union of candidates for each query and keeps the first ten. MPI calls run outside the OpenMP regions on the main thread.
+
+For one query, the root receives up to $10P$ candidates. Scores and 64-bit IDs require $12\times10PQ$ bytes before message overhead. The current root implementation sorts each gathered list, so its work grows roughly as $QPk\log(Pk)$ for $k=10$. This centralized step can eventually limit scaling even if local scans shrink with $P$.
+
+The MPI wrapper times the root's path from query broadcast through root merge. It records broadcast, local phases, gathering/waiting, merge, and a wrapper residual. Gather time includes waiting for other ranks; it cannot be read as pure network-transfer time. Measuring a maximum for each phase on different ranks and adding those maxima could describe a path that never happened. The root-path accounting avoids that error.
+
+A synchronization before a search keeps repetitions aligned and is excluded from the reported search interval. A second synchronization is also outside it. Thus the reported value is a synchronized warm batch-search latency. It is not a latency distribution for independent arriving requests. The raw launcher wall time includes Python imports, data generation, validation, and repeated timing windows and is recorded separately.
+
+\subsection{Timing scope}
+Preparation comprises initial distribution plus kernel construction. Construction is split into tile construction and the remaining allocation/copy cost. Search includes scoring, top-ten selection, coordination, query copying, candidate transfer, and root merge. A model that includes only coordinate arithmetic would miss several visible costs at small $N$ or $Q$.
+
+Each measurement window repeats the same query batch until at least 10 ms has elapsed. There are three windows per configuration, one warm-up, two data/query seeds, and three sessions. A job's search estimate is the median of its three window averages. Cross-session summaries use six session-seed medians, with the first and third quartiles describing observed spread. These quartiles are not confidence intervals and the windows are not independent datasets.
+
+\section{Unified Cost Model and Runtime Selector}
+\subsection{Objective}
+For configuration $c$ and expected reuse $R$, the predicted total is
+\begin{align}
+\widehat T(c,R)={}&\widehat C_{\rm dist}+\widehat C_{\rm alloc}+\widehat C_{\rm layout}\nonumber\\
+&+R(\widehat T_{\rm scan}+\widehat T_{\rm select}+\widehat T_{\rm thread}\nonumber\\
+&\quad+\widehat T_{\rm bcast}+\widehat T_{\rm gather}+\widehat T_{\rm merge}+\widehat T_{\rm wrapper}).
+\label{eq:model}
+\end{align}
+Here merge combines local and root merging. The selector minimizes this sum over the allowed configurations. If the caller declares the relevant prepared state already available, preparation is zero. The cached experiment compares independently warmed candidates; it does not imply that every representation is stored at once in a real service.
+
+The model uses workload metadata, not measured test timings. A caller supplies a maximum worker and process budget. Candidate configurations include $P=1$ with $T=1,2,4$, $P=2$ with $T=1,2$, and $P=4$ with $T=1$, subject to the fourteen defined combinations. The product $PT$ never exceeds four. The selector is implemented as a callable function and a command-line path that launches the selected configuration.
+
+\subsection{Features and calibration}
+Let $n=N/P$ approximate a local partition size and let $e$ be the useful-thread estimate. The scan features are $NdQ/(Pe)$, $Nd/P$, $Q/e$, and a constant. Selection uses $NQ/(Pe)$, $Q/e$, and a constant. The additional input-size term lets an empirical fit account for costs not proportional to multiply/add work alone. It is not interpreted as a cache capacity or bandwidth measurement.
+
+The thread component has a configuration-specific constant. Broadcast uses $Qd$ and a constant. Gathering uses $QP$, $NdQ/(Pe)$, and a constant; the work term can reflect waiting for local scans. Local merge uses $QT$ and a constant, while root merge uses $QP$ and a constant. A linear root model is only a small-range approximation for $P\leq4$. It does not override the larger-range sorting complexity.
+
+Preparation features include $Nd/P$, $NQ/P$, $Nd$, $Qd$, and constants, assigned to the corresponding construction or distribution phase. Coefficients are fitted separately for each candidate configuration and metric. Input features are scaled for numerical stability. Nonnegative least squares prevents negative predicted time contributions. There is no cache-size threshold chosen using test data.
+
+Each of sixteen training settings contributes six session-seed measurements. The model fits their median phase values, so each metric/configuration fit uses eight distinct shapes. These are few calibration points; the model is deliberately small, and error on held-out workloads is a required result. It should be recalibrated when hardware, compiler, MPI transport, kernel structure, or power policy changes.
+
+\subsection{Decision implementation and overhead}
+For inference, the fitted phase equations are algebraically collapsed into preparation and search coefficients. This changes no fitted values. The selector computes a small expression for each candidate and returns the minimum. Model loading and coefficient preparation happen once. Measured decision time covers the warm selection function, not JSON parsing, a Python interpreter startup, or MPI process launch.
+
+The complete model is retained so a prediction can also be explained by phase. The test code checks that the collapsed selector returns the same minimum as direct evaluation of all phase equations. A command-line invocation prints the selected layout, SIMD flag, work division, $P$, $T$, predicted phases, and decision time before executing the chosen candidate.
+
+The expected reuse count changes the balance between construction and scan time. For two methods with costs $C_a+Rt_a$ and $C_b+Rt_b$, the crossover is
+\begin{equation}
+R^*=\frac{C_b-C_a}{t_a-t_b},
+\end{equation}
+when the denominator and resulting threshold make the comparison meaningful. If the prepared tile is faster only after many reuses, a one-use caller should not be assigned it merely because its warm scan is fast. This is why the selector evaluates $R=1,8,64$ as well as a cached case.
+
+\subsection{Baselines and evaluation definitions}
+The best static configuration is selected using only the sixteen training workloads. It minimizes the geometric mean of each method's time divided by the training oracle time. It is chosen separately for each reuse policy. It does not receive the identity or timings of the held-out workload at decision time.
+
+For each held-out setting, the measured oracle is the fastest of the fourteen candidate medians. Selector regret is
+\begin{equation}
+\mathcal R=\frac{T_{\rm selected}}{T_{\rm oracle}}-1.
+\end{equation}
+Top-one accuracy counts selections that match the measured oracle label. Within-five-percent accuracy also counts choices whose measured time is at most $1.05T_{\rm oracle}$. The latter is useful when two methods differ by less than timing spread. Both are descriptive measures from this experiment.
+
+Prediction error is the absolute difference between predicted and observed total divided by observed total. The paper reports a median across all held-out candidate predictions. Speedup versus the static policy is reported both before and after adding decision time once per reuse group. Reuse totals are computed as measured preparation plus $R$ times measured warm search; they are cost projections for repeated equivalent batches, not additional measurements of $R$ distinct requests.
+
+\section{Experimental Design}
+\subsection{New Linux record}
+The new primary experiment ran on one Linux host that exposed nine logical CPUs and an AMD EPYC 9V74 model string. The experiment used only CPU IDs 0--3. A one-process run could use those four CPUs; two ranks received disjoint pairs; four ranks received one CPU each. This is a controlled visible CPU set, not a claim of four dedicated physical cores. The machine is shared and its physical topology is not fully exposed.
+
+GCC 14.2.0 compiled the common kernel at \code{-O3}, with floating-point contraction and automatic loop/SLP vectorization disabled. OpenMP remained enabled. Open MPI 5.0.7 used local shared-memory transport, and mpi4py 4.1.1 supplied the Python interface. Faiss 1.16.0 ran with one or four requested threads. OpenMP dynamic teams were disabled, the passive waiting policy was used, and background BLAS thread counts were limited to one. These settings and rank CPU masks are saved with the raw results.
+
+The CPU governor, instantaneous frequency, and CPU quota files were not exposed. Their absence is recorded, rather than replaced by assumed settings. The one-minute load average was about 0.08 at the start and 1.69 at the end; this includes the benchmark's own work. No unrelated benchmark was intentionally run concurrently. Shared-host interference and frequency variation remain possible.
+
+\subsection{Configurations and workload split}
+Table~\ref{tab:configs} defines the candidate IDs used in later tables. The four-way ablation is C1--C4 with one process and one thread. Additional configurations test query and database division, process scaling, and a two-rank/two-thread hybrid. All candidates perform full exact scans and return the same top-ten contract.
+\begin{table}[t]\caption{Fourteen candidate configurations. Vectors use four float lanes.}\label{tab:configs}\centering\small\tabfile{configs}\end{table}
+
+Eight synthetic shapes are used with both inner product and squared L2, giving sixteen calibration settings (Table~\ref{tab:train}). Synthetic held-out settings use inner product. Each public SIFT setting uses squared L2. These choices permit testing workload generalization and real descriptor data without fitting coefficients to SIFT timings. All new cases use $B=64$ and $k=10$.
+\begin{table}[t]\caption{Calibration shapes; each is measured for both metrics.}\label{tab:train}\centering\small\tabfile{train}\end{table}
+\begin{table}[t]\caption{Held-out settings. H1--H6 are synthetic; S1--S4 are SIFT prefixes.}\label{tab:heldout}\centering\small\tabfile{heldout}\end{table}
+
+The full design has 26 settings, fourteen prototype configurations, two seeds, and three sessions: 2,184 prototype records. The two Faiss thread choices add 312 records. Each session contains all process-count choices and the one-process references. Workload/seed/process blocks are randomly interleaved using a saved schedule. Candidate order is also shuffled within each block. Faiss follows the prototype configurations within the corresponding one-process block; it is not fully randomized with every individual configuration, which remains a comparison limit.
+
+This replaces the earlier Linux schedule in which some one-process reference measurements were collected later. A separate weak-scaling experiment adds eighteen prototype records with $N=65{,}536P$, $d=128$, $Q=8$, one thread per rank, three sessions, and two seeds. Its one-process references are also interleaved. It is reported separately from model calibration and held-out selection.
+
+\subsection{Public data and query sampling}
+The downloaded data are the first 65,536 base vectors and first 256 query vectors from the public SIFT1M files. S1/S2 use the first 16,384 base vectors; S3/S4 use all 65,536 downloaded base vectors. Dimension is 128. Coordinates are kept as float32 values with no normalization or dimensional reduction. Squared L2 is used because rescaling these descriptors to unit vectors would change the retrieval task.
+
+For the two seed labels, query batches begin at offsets 0 and 64 in the public query file. Each batch takes either one or eight consecutive queries. Thus the public experiment uses two fixed query groups, not 256 independent measured queries. The base subset is a prefix rather than a random sample. Both choices limit coverage and are stated so the small evaluation is not mistaken for a full SIFT1M benchmark.
+
+The original data server could not be reached from the execution environment. A pinned public mirror revision supplied the bytes~\cite{mirror}. The downloader validates every per-vector dimension, checks finite values, and records the exact byte-prefix lengths and SHA-256 values. The package includes the extracted subset and its source metadata. It does not relabel these data as neural document embeddings.
+
+\subsection{Correctness and measurement checks}
+The local kernel passed 576 method/fixture/metric/thread checks. The fixtures include tied scores, signed data, short blocks, and fewer than ten database vectors. An additional MPI test used an independently written NumPy reference that accumulates float32 coordinates in order. It passed 288 checks at each of one, two, and four ranks, including empty partitions at four ranks.
+
+Each measured prototype configuration checks ordered global IDs and score bits against a scalar reference before and after timing. All 2,184 main records and all eighteen weak-scaling records passed. The Faiss comparison checks top-ten ID overlap separately because library arithmetic and tie conventions need not be bitwise identical. Observed top-ten overlap was 100\% for all 312 Faiss records. That result does not assert bitwise equality of Faiss scores.
+
+Raw phase records and hashes are retained. The reported total and phase summaries come from these files, not from terminal elapsed time for a whole suite. Compiler and source records accompany the results. The initial correctness oracle, input generation, and model fitting are outside the warm search timer; this is stated because those costs matter to a one-shot application.
+
+\section{Selector and Model Results}
+\subsection{Held-out selection}
+Table~\ref{tab:selector} reports selection quality across ten held-out settings. At $R=8$, six choices match the measured oracle and eight lie within 5\% of it. Median regret is zero, but maximum regret is 17.2\%. These figures describe a useful but imperfect selector. They do not show that every workload benefits from adaptation.
+\begin{table}[t]\caption{Selector accuracy and regret before adding decision cost.}\label{tab:selector}\centering\small\tabfile{selector}\end{table}
+
+The single-use case has a more serious failure: its largest regret is 104.7\%, meaning that one selected total is just over twice the best measured total. Construction and distribution are paid only once in that case, so errors in small preparation differences can change the winner. At $R=64$, median regret is 3.9\% and maximum regret is 42.3\%. In the cached case, only one of ten selected labels matches the measured oracle, and median regret rises to 8.7\%.
+
+These outcomes reject a broad claim that this model reliably selects the fastest configuration across all reuse conditions. More training data, better treatment of scan-size effects, or a guarded decision rule may help, but none was added after inspecting the held-out outcomes. The same ten settings remain a test set, not a source of tuning choices.
+
+Table~\ref{tab:decisions} lists each $R=8$ choice. The model often selects row/SIMD at four ranks. For H1, it chooses that method even though a one-process row/SIMD execution has the smaller total after preparation. Its 17.2\% penalty is a concrete example of overhead outweighing the shorter distributed scan. For S2, it misses a query-parallel two-rank/two-thread tile method by 9.5\%. For S4, row and tile totals at four ranks are nearly tied; the observed gap is only about 0.05\%.
+\begin{table}[t]\caption{Per-case decisions for eight expected reuses. Total is measured preparation plus eight warm searches.}\label{tab:decisions}\centering\small\tabfile{decisions}\end{table}
+
+\subsection{Prediction error and static baseline}
+Median relative prediction error across held-out candidate totals is 10.6\% for $R=1$, 13.1\% for $R=8$, 21.9\% for $R=64$, and 24.1\% for cached search. A good total-time prediction does not guarantee a correct rank ordering when two configurations are close. Conversely, an inaccurate absolute prediction can still choose the correct minimum. Both error and selection regret are therefore needed.
+\begin{table}[t]\caption{Model error, decision overhead, and static comparison. $^*$Static time divided by selector time including one decision; values above one favor the selector.}\label{tab:model}\centering\small\tabfile{model}\end{table}
+\begin{figure*}[t]\centering\includegraphics[width=0.96\textwidth]{revised_figures/selector.pdf}\caption{Held-out regret and predicted versus observed totals. The dashed diagonal marks exact prediction. Reuse totals are projections from measured preparation and warm search.}\label{fig:selector}\end{figure*}
+
+The training-selected static configurations are row/SIMD at two ranks for $R=1$, row/SIMD at four ranks for $R=8$ and $R=64$, and tile/SIMD at four ranks for cached search. Median speedup over the static choice is about 1.005 for $R=1$ after decision cost. For $R=8$ and $R=64$ it is slightly below one. Cached selection has a median ratio of about 0.923 after decision cost, so the static policy is better in that comparison.
+
+The warm selector takes roughly 6--8 microseconds for these decisions. This is small compared with many millisecond-scale searches but can still matter for the shortest workloads. Its model-loading and launcher costs are not included in that number. The main result is therefore not an overall speed advantage from adaptivity. It is an implemented, auditable policy that identifies useful choices in several settings and exposes the limitations of this simple calibration.
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{revised_figures/static.pdf}\caption{Eight-reuse comparison against the training-selected static policy. A value of one is a tie; decision time can turn a tie into a small loss.}\label{fig:static}\end{figure}
+
+\subsection{Preparation and crossover behavior}
+Figure~\ref{fig:reuse} illustrates preparation plus warm search for S4. A lower warm scan does not automatically mean a lower one-use total. Row configurations avoid tile conversion, while tile configurations can recover that cost only through repeated use. Initial distribution and score-buffer allocation are also included, so the trade-off is not reduced to the transpose alone.
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{revised_figures/reuse.pdf}\caption{Measured-cost projection for S4 under three configurations. Both preparation and expected repeated search are included.}\label{fig:reuse}\end{figure}
+
+The $R=8$ S4 totals for C11 and C12 are approximately 60.95 and 60.92 ms. Their near equality explains why a different warm-search winner can coexist with almost equal prepared totals. In this setting, a claim that one configuration is decisively better would not be supported by such a small difference and the observed run-to-run variation.
+
+\section{Layout, SIMD, and External Baseline}
+\subsection{Controlled four-way ablation}
+Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} compare C1--C4. All four use one rank, one thread, the same input, the same tile size, and the same compiler flags. The row/SIMD column divides row/scalar time by row/SIMD time. The tile/scalar column isolates the scalar layout-and-loop change. The combined column compares tile/SIMD with row/scalar. These are search-time comparisons; construction remains separate.
+\begin{table}[t]\caption{Controlled speedups over row/scalar. Values below one mean a slowdown.}\label{tab:ablation}\centering\small\tabfile{ablation}\end{table}
+\begin{figure*}[t]\centering\includegraphics[width=0.96\textwidth]{revised_figures/ablation.pdf}\caption{Separate and combined layout/SIMD effects on all ten held-out settings. One process and one thread are used throughout.}\label{fig:ablation}\end{figure*}
+
+Changing scalar layout is not always beneficial. H1 has a tile/scalar speedup of 0.89, and H3 has 0.95, so tile/scalar is slower in those cases. The combined tile/SIMD speedups are about 2.43 and 1.31 respectively. Thus a combined improvement cannot be attributed to the scalar layout change alone.
+
+On the SIFT settings, tile/scalar is 1.16--1.22 times as fast as row/scalar. The combined tile/SIMD ratio ranges from 1.41 to 3.00. For the smaller SIFT prefix, the combined benefit is about 2.79 for one query and 3.00 for eight queries. At 65,536 vectors it falls to about 1.41 and 1.46. The benefit persists on real descriptor data but changes with the working set. Timing alone cannot identify cache misses or bandwidth as the cause.
+
+SIMD effects also depend on layout and size. H3's row/SIMD is almost tied with row/scalar, while tile/SIMD is faster. This suggests that merely enabling vector arithmetic is insufficient to predict performance. The memory order, generated instructions, allocation footprint, and shared-host conditions all remain relevant. The ablation establishes measured effects for these kernels, not a general hardware explanation.
+
+\subsection{Comparison with Faiss}
+Table~\ref{tab:faiss} compares the fastest measured warm prototype candidate with the faster of the two measured Faiss thread choices. Both are post-measurement minima, so this table is an external performance reference rather than a test of online selection. It uses the same datasets, metrics, query batches, and top-ten count, with a maximum of four workers.
+\begin{table}[t]\caption{Warm batch latency versus exact Faiss. F/O is Faiss time divided by prototype time; above one favors the prototype.}\label{tab:faiss}\centering\small\tabfile{faiss}\end{table}
+
+Faiss is faster in eight of the ten held-out settings. The prototype is faster in H3 and S3 by about 1.26 and 1.12 times respectively. On the eight-query SIFT cases, Faiss is faster: about 0.416 versus 1.096 ms for S2 and 2.358 versus 4.596 ms for S4. These results do not support a claim that the prototype improves on Faiss overall.
+
+The comparison also has different internal implementations. Faiss can use library-specific vector instructions and arithmetic orders. The prototype keeps a fixed four-lane coordinate order and includes Python/MPI wrapper work in its search path. These are part of the measured implementations, but they prevent attributing the gap to a single optimization. The selector's candidate set does not contain Faiss; a policy that also selects Faiss is a separate extension and has not been evaluated here.
+
+\section{MPI Scaling and Communication}
+\subsection{Strong scaling on one host}
+Figure~\ref{fig:mpi} compares one, two, and four ranks with one thread per rank and the same tile/SIMD kernel. Speedup is computed by pairing each session and seed with its one-rank result before taking the median. For H3, the four-rank paired speedup is about 4.20. For calibration shape 7 with eight queries, it is about 4.16. For S4 it is about 7.35.
+
+Values above four are not proof that four physical cores performed more than four times the same work. Partitioning changes each rank's data footprint and memory behavior, and shared-host timing can vary. The model name and visible CPU masks do not establish a dedicated-core topology. Without counters, these superlinear ratios must be treated as observed local-process ratios rather than attributed to a particular cache effect.
+\begin{figure*}[t]\centering\includegraphics[width=0.96\textwidth]{revised_figures/mpi.pdf}\caption{Single-host MPI strong scaling and selected S4 phase medians. The phase bars omit coordination, broadcast, and wrapper components; they are not total-time bars.}\label{fig:mpi}\end{figure*}
+
+\subsection{Broadcast, scan, gather, and merge}
+Table~\ref{tab:phases} gives phase times for a one-query case and two eight-query cases. In S4, median scan time falls from about 32.49 ms at one rank to 3.87 ms at four ranks. Gather/wait rises from roughly 0.033 to 0.330 ms. Root merge remains small at the measured process counts, about 0.049 ms at four ranks. Thus root merging is not the largest measured component here.
+\begin{table*}[t]\caption{Root-path phase medians in milliseconds. Total also includes coordination, local merge, and wrapper work. Independently computed phase medians need not sum to the median total.}\label{tab:phases}\centering\small\tabfile{phases}\end{table*}
+
+Gather/wait is more visible when scans become short or imbalanced. In H3 at four ranks it is about 0.318 ms of a 1.023 ms median total. It includes waiting for remote local work on the same host and must not be described as network transfer time. Broadcast costs are only a few microseconds in these local-memory runs, so the data cannot predict broadcast latency on a real interconnect.
+
+The central root has two limits. It initially holds the full database for generation and validation, which limits memory scale. At query time it receives $PQk$ candidates and performs a serial merge for each query. A hierarchy or distributed selection could reduce that burden at larger $P$, but no such mechanism is implemented or measured. The small root merge at $P\leq4$ does not establish that it will remain small at dozens of nodes.
+
+\subsection{Weak scaling and preparation}
+Weak scaling keeps 65,536 vectors per rank while increasing the global database. The batch contains eight queries of dimension 128. Table~\ref{tab:weak} reports paired efficiency as one-rank time divided by the corresponding $P$-rank time. It is about 94.1\% at two ranks and 83.8\% at four ranks. Global preparation rises from about 37.1 to 88.3 ms.
+\begin{table}[t]\caption{Single-host weak scaling with constant vectors per rank.}\label{tab:weak}\centering\small\tabfile{weak}\end{table}
+
+This result is consistent with additional coordination and central work as ranks are added. It does not isolate the cause. The database is still distributed from a central root and the experiment still uses local shared-memory MPI transport. A physical multi-node test would add network latency, bandwidth limits, and different placement. None of those effects is measured by putting four ranks on this one host.
+
+\section{Variability, Counters, and Earlier Mac Evidence}
+\subsection{Per-session behavior}
+Table~\ref{tab:sessions} shows session medians over the two seeds for representative workloads. Keeping session values visible helps detect drift that a pooled number could conceal. All new one-process references occur within the corresponding session's randomized schedule. Raw per-window and per-seed records remain available for analysis beyond these selected rows.
+\begin{table}[t]\caption{New Linux batch latency by session, in milliseconds.}\label{tab:sessions}\centering\small\tabfile{sessions}\end{table}
+
+The experiment does not claim an isolated server or fixed CPU frequency. Process affinity controls the allowed logical CPUs, and the logs record load, but neither removes every external influence. Repeating on a dedicated allocation and increasing the number of independent sessions would strengthen uncertainty estimates. The reported quartiles should not be read as formal confidence bounds for arbitrary future workloads.
+
+\subsection{Counter availability and SIMD evidence}
+A read-only Linux performance-event probe attempted cycles, instructions, cache references, and cache misses. All four hardware events returned an unavailable error in this environment. No administrator command or permission change was attempted. Therefore no hardware cache-miss count, instruction count, cycle count, measured memory bandwidth, or vector-utilization percentage is reported.
+
+Disassembly of the revised binary contains packed floating-point multiply, add, and subtract instructions. Ten matching instruction lines are saved in the package. This supports the presence of packed vector code in the binary. It is static evidence, not a count of instructions executed or a utilization rate. The ablation's timing results remain valid measurements without turning this limited evidence into a causal cache explanation.
+
+\subsection{M4 experiments and the remaining rerun}
+The earlier M4 experiment used an Apple M4 MacBook Air with ten CPU cores and 16 GB memory. It contains sixteen settings, two seeds, three sessions, seven windows per job, and 2,592 OpenMP records. It successfully built using a user-space Conda compiler and OpenMP runtime with the installed Command Line Tools SDK. Native-thread fallback results are superseded by those OpenMP results and are not the main Part 2 evidence.
+
+However, the uploaded OpenMP metadata show AC power for the first session and battery power for the other two. The earlier pooled speedups are therefore kept as historical data and removed from this paper's headline claims. Their raw files are preserved rather than silently replaced. The new Linux results do not repair or stand in for the missing controlled Mac measurements.
+
+A Mac rerun script now creates a clean experiment copy, uses the working Conda compiler and Make, requires AC power, checks that power settings stay unchanged, and records thermal status when exposed. It asks for a ten-minute idle period before each session and samples power about every ten seconds. This protocol improves consistency but cannot claim a fixed chip temperature when sensors are unavailable. No new controlled Mac run was available when this revision was prepared.
+
+\section{Secondary Restart Feature and Limitations}
+\subsection{Checkpoint/restart scope}
+The existing MPI prototype includes application checkpoints for a sequence of query batches. A checkpoint records completed work and configuration, is written through a temporary file, and is atomically replaced. On restart, the input is regenerated from the saved seed and execution resumes from the last completed checkpoint. The archived tests include three whole-job interruption cases and check output equality after restart.
+
+This is a secondary recovery feature. It does not recover a failed rank while the MPI job remains alive, does not implement a new fault-tolerant MPI protocol, and is not used by the revised selector's timing experiments. Its earlier tests are retained as implementation evidence. Fault tolerance is removed from the paper's subtitle, abstract claims, and main contribution list because the available tests are too narrow for a broader research claim.
+
+\subsection{Limits of the current evidence}
+First, all new MPI timing is on one host. Physical multi-node execution has not been measured. A cluster runner checks actual host placement so local ranks cannot be mislabeled as nodes, but a runner is not a result. Strong and weak network scaling remain open measurements.
+
+Second, the selector's benefit is limited. Its eight-reuse choices are often close to the oracle, yet they do not improve the median over a training-selected static policy. A single-use miss exceeds 100\% regret, and cached selection performs worse. This is evidence against using the model as a universal policy without further validation.
+
+Third, SIFT coverage is small and uses fixed prefixes and two query groups. No full million-vector SIFT run, GIST evaluation, or modern language-embedding dataset is included. There is no retrieval quality study. General claims about AI applications would require these additional measurements.
+
+Fourth, the instrumented kernel materializes scores, the root holds the whole database during preparation, and Python/MPI coordination has visible overhead. These choices favor clear phase accounting over a highly tuned production architecture. The model is tied to those choices. It should not be exported unchanged to a fused kernel, a different SIMD width, or a different network.
+
+Fifth, this experiment reports warm steady work and preparation separately. It does not measure an online stream with changing query content, asynchronous arrivals, or simultaneous clients. The adaptive command demonstrates configuration selection and execution, while a service with persistent worker pools would need its own launch and reconfiguration costs.
+
+Finally, the available hardware does not provide usable cache counters, the host is shared, and the controlled M4 rerun is pending. These limits constrain mechanism claims and portability. They do not invalidate exact output checks or the recorded timing observations, but they narrow what can be concluded from them.
+
+\section{Conclusion}
+This work replaces manual configuration choice with an implemented, calibrated selector over layouts, SIMD, thread division, and MPI resources. It separates preparation from search and measures the phases that drive the choice. A controlled four-way ablation shows that scalar tiling can help or hurt, while the combined tile/SIMD effect varies substantially with workload size. A public SIFT subset confirms that the observed effects are not confined to generated unit vectors.
+
+The selector matches the measured oracle in six of ten held-out settings at eight expected reuses and stays within 5\% in eight settings. It does not establish an overall advantage over the best static policy, and Faiss is faster than the best measured prototype in eight of ten warm-search comparisons. These negative results are part of the finding: a plausible cost model and several optimizations are not enough to guarantee a stronger system.
+
+The next evidence needed is the controlled AC-power M4 rerun and MPI execution on at least two physical computers. Further research should broaden the real datasets, reduce prediction errors without tuning on the current test set, and evaluate a persistent runtime that includes actual reconfiguration cost. The current package is a reproducible single-host study with clearly bounded claims.
+
+\appendices
+\section{Reproduction and Artifact Map}
+The package preserves original evidence and places new work in \code{revision/}. Its \code{src/kernel.cpp} contains the controlled kernels. \code{scripts/design.py} fixes calibration and test cases. \code{worker.py} runs one MPI block and records phases. \code{run\_suite.py} creates the randomized schedule, while \code{analyze.py} fits the model and writes all result tables. \code{selector.py} makes and executes a choice. Data sources and hashes are in \code{data/sift\_metadata.json}.
+
+Building uses \code{scripts/build.py}. Correctness tests should pass before the full suite. The compiler flags are captured with the binary. \code{test\_mpi.py} checks an independent reference at one, two, and four ranks. \code{weak\_scaling.py} creates a separate weak-scaling record. The Python analysis depends on NumPy, SciPy, and Matplotlib; the MPI runs also need mpi4py and a working MPI installation. Faiss is needed for the competitive baseline.
+
+For an already prepared environment, the execution order is build, local correctness, MPI correctness, the full three-session suite, weak scaling, analysis, and paper-asset generation. The README provides the full commands. Existing results are kept rather than overwritten. A rerun should use a new output directory. The saved model is specific to the recorded Linux environment; it is not a calibrated M4 model.
+
+The Overleaf directory contains \code{main.tex}, the official IEEEtran class, generated tables, and vector PDF figures. The report has no dependency on local Python during LaTeX compilation. Select \code{main.tex} as the main file and pdfLaTeX as the compiler. The source is a paper format; the separate response document maps the advisor's comments to changes and remaining experiments.
+
+\begin{thebibliography}{9}
+\bibitem{faiss} M. Douze et al., ``The Faiss library,'' arXiv:2401.08281, 2024. [Online]. Available: \url{https://arxiv.org/abs/2401.08281}
+\bibitem{faissrepo} Meta, ``Faiss: A library for efficient similarity search and clustering of dense vectors,'' software and documentation. [Online]. Available: \url{https://github.com/facebookresearch/faiss}
+\bibitem{pdx} L. Kuffo, E. Krippner, and P. Boncz, ``PDX: A Data Layout for Vector Similarity Search,'' \emph{Proc. ACM Manag. Data}, vol. 3, no. 3, Art. 196, 2025, doi: 10.1145/3725333.
+\bibitem{openmp} OpenMP Architecture Review Board, ``OpenMP Application Programming Interface, Version 5.2,'' 2021. [Online]. Available: \url{https://www.openmp.org/spec-html/5.2/openmp.html}
+\bibitem{mpi4py} L. Dalcin and Y.-L. L. Fang, ``mpi4py: Status Update After 12 Years of Development,'' \emph{Computing in Science \& Engineering}, vol. 23, no. 4, pp. 47--54, 2021, doi: 10.1109/MCSE.2021.3083216.
+\bibitem{sift} TensorFlow Datasets, ``sift1m,'' dataset description and original source link. [Online]. Available: \url{https://www.tensorflow.org/datasets/catalog/sift1m}
+\bibitem{mirror} hhy3, ``ann-datasets: SIFT1M files,'' public mirror, revision \code{0bc1ed67fc2626bc6f110c8794a70572681b7395}. [Online]. Available: \url{https://huggingface.co/datasets/hhy3/ann-datasets}
+\end{thebibliography}
+\end{document}

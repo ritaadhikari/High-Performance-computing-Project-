@@ -1,0 +1,17 @@
+\begin{tabular}{llllrr}\toprule
+ID & Layout & SIMD & Division & $P$ & $T$ \\\midrule
+C1 & row & scalar & query & 1 & 1 \\
+C2 & row & 4 lanes & query & 1 & 1 \\
+C3 & tile & scalar & query & 1 & 1 \\
+C4 & tile & 4 lanes & query & 1 & 1 \\
+C5 & tile & 4 lanes & query & 1 & 2 \\
+C6 & tile & 4 lanes & database & 1 & 2 \\
+C7 & tile & 4 lanes & query & 1 & 4 \\
+C8 & tile & 4 lanes & database & 1 & 4 \\
+C9 & row & 4 lanes & query & 2 & 1 \\
+C10 & tile & 4 lanes & query & 2 & 1 \\
+C11 & row & 4 lanes & query & 4 & 1 \\
+C12 & tile & 4 lanes & query & 4 & 1 \\
+C13 & tile & 4 lanes & query & 2 & 2 \\
+C14 & tile & 4 lanes & database & 2 & 2 \\
+\bottomrule\end{tabular}

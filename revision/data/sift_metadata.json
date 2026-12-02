@@ -1,0 +1,23 @@
+{
+  "name": "SIFT1M prefix",
+  "dimension": 128,
+  "metric": "squared L2",
+  "preprocessing": "No normalization; first 65536 base vectors and first 256 queries, unchanged float32 descriptors.",
+  "original_source": "http://corpus-texmex.irisa.fr/",
+  "mirror_commit": "0bc1ed67fc2626bc6f110c8794a70572681b7395",
+  "files": {
+    "base": {
+      "url": "https://huggingface.co/datasets/hhy3/ann-datasets/resolve/0bc1ed67fc2626bc6f110c8794a70572681b7395/sift1M/sift_base.fvecs",
+      "rows": 65536,
+      "prefix_bytes": 33816576,
+      "prefix_sha256": "65ee407a5f5bf9f30819d0a8de8e6f64c49a91e37d4ff62afe870ebc13f7979c"
+    },
+    "query": {
+      "url": "https://huggingface.co/datasets/hhy3/ann-datasets/resolve/0bc1ed67fc2626bc6f110c8794a70572681b7395/sift1M/sift_query.fvecs",
+      "rows": 256,
+      "prefix_bytes": 132096,
+      "prefix_sha256": "be81568cab18bcf217e6663dfb853a540b563c4ea0614bed407a941c8a096955"
+    }
+  },
+  "archive_sha256": "8948554e1da0acff1dfa886da6d3f7cdcc925b41693fb3d6490df984136eb5de"
+}

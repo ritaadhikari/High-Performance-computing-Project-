@@ -1,0 +1,68 @@
+{
+  "status": "PASS",
+  "measured_rows": 2496,
+  "kernel_rows": 2184,
+  "faiss_rows": 312,
+  "workloads": 26,
+  "sessions": [
+    1,
+    2,
+    3
+  ],
+  "seeds": [
+    42,
+    123
+  ],
+  "train_cases": 16,
+  "held_out_cases": 10,
+  "static_policies": {
+    "R1": "row_v4_q_p2t1",
+    "R8": "row_v4_q_p4t1",
+    "R64": "row_v4_q_p4t1",
+    "cached": "tile_v4_q_p4t1"
+  },
+  "selector": {
+    "R1": {
+      "top1_accuracy": 0.6,
+      "within5_accuracy": 0.6,
+      "median_regret": 0.0,
+      "max_regret": 1.0469605389418493,
+      "median_static_speedup": 1.005466097434952,
+      "median_static_speedup_with_decision": 1.0050146408114367,
+      "median_decision_us": 7.421,
+      "median_prediction_relative_error": 0.10569544636366515
+    },
+    "R8": {
+      "top1_accuracy": 0.6,
+      "within5_accuracy": 0.8,
+      "median_regret": 0.0,
+      "max_regret": 0.17219375932067993,
+      "median_static_speedup": 1.0,
+      "median_static_speedup_with_decision": 0.9996759408598481,
+      "median_decision_us": 7.391000000000001,
+      "median_prediction_relative_error": 0.13064018910049968
+    },
+    "R64": {
+      "top1_accuracy": 0.2,
+      "within5_accuracy": 0.6,
+      "median_regret": 0.03886110133231091,
+      "max_regret": 0.4233375949359426,
+      "median_static_speedup": 1.0,
+      "median_static_speedup_with_decision": 0.9999125552266681,
+      "median_decision_us": 7.5915,
+      "median_prediction_relative_error": 0.21920010762720257
+    },
+    "cached": {
+      "top1_accuracy": 0.1,
+      "within5_accuracy": 0.4,
+      "median_regret": 0.08660171894940782,
+      "max_regret": 0.5250161964343967,
+      "median_static_speedup": 0.9578071884230219,
+      "median_static_speedup_with_decision": 0.9231376157796514,
+      "median_decision_us": 6.34,
+      "median_prediction_relative_error": 0.24069819892028516
+    }
+  },
+  "power_and_nodes": "New measurements are from one Linux host. Controlled Mac reruns and physical multi-node measurements remain pending.",
+  "faiss_min_overlap": 1.0
+}

@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "exact_score_and_id_checks": 576,
+  "fixtures": [
+    "random",
+    "ties",
+    "signed"
+  ],
+  "metrics": [
+    "ip",
+    "l2"
+  ],
+  "includes_short_blocks": true,
+  "includes_n_less_than_k": true
+}

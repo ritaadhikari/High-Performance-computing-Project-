@@ -1,0 +1,4 @@
+# Python requirements. Install only in an environment where this is permitted.
+# An MPI runtime (tested: Open MPI 5.0.7) and C++/OpenMP compiler are also required.
+mpi4py==4.1.1
+numpy

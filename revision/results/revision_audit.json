@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "expected_kernel_rows": 2184,
+  "actual_kernel_rows": 2184,
+  "faiss_rows": 312,
+  "window_phase_accounting_checks": 6552,
+  "max_additive_phase_error_seconds": 2.7755575615628914e-17,
+  "collapsed_selector_checks": 156,
+  "source_sha256": "576b9ea891333ce50c9a8025be938e1874f6372c7cca4aa37be4adf8f1f987b1",
+  "train_test_disjoint": true
+}

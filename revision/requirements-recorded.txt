@@ -1,0 +1,6 @@
+# Recorded Linux analysis environment; not a cross-platform lockfile.
+numpy==2.3.5
+scipy==1.17.0
+matplotlib==3.10.8
+mpi4py==4.1.1
+faiss-cpu==1.16.0

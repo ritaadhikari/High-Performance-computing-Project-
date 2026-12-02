@@ -1,0 +1,7 @@
+{
+  "status": "PASS",
+  "p": 1,
+  "checks": 288,
+  "reference": "Independent NumPy float32 coordinate-order reference",
+  "includes_empty_partitions": false
+}

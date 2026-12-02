@@ -1,0 +1,10 @@
+    80f3:	0f 59 c2             	mulps  %xmm2,%xmm0
+    80f6:	0f 58 c8             	addps  %xmm0,%xmm1
+    818d:	0f 5c c2             	subps  %xmm2,%xmm0
+    8197:	0f 59 c0             	mulps  %xmm0,%xmm0
+    819a:	0f 5c c8             	subps  %xmm0,%xmm1
+    830d:	0f 59 c2             	mulps  %xmm2,%xmm0
+    8317:	0f 58 c8             	addps  %xmm0,%xmm1
+    836c:	0f 5c c2             	subps  %xmm2,%xmm0
+    836f:	0f 59 c0             	mulps  %xmm0,%xmm0
+    8372:	0f 5c c8             	subps  %xmm0,%xmm1
